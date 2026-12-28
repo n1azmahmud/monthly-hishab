@@ -61,15 +61,16 @@ dialog form{display:grid;gap:12px}dialog label.f{display:grid;gap:4px;font-size:
 </style>
 <div id="acts"><div class="w"><button class="btn" data-pad="out">Outgoing</button><button class="btn in" data-pad="in">Incoming</button></div></div>
 
-<dialog id="dN" aria-labelledby="nT"><form id="fN" novalidate><div class="hd" style="margin:0"><h2 id="nT"></h2><label class="s">Date <input type="date" id="nD" class="fld" style="width:auto;min-height:44px"></label></div>
+<dialog id="dN" aria-labelledby="nT"><form id="fN" novalidate><h2 id="nT"></h2>
 <textarea id="pad" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter" aria-label="One entry per line, with the amount"></textarea>
 <div class="chips" id="often" aria-label="Often used"></div><div id="seen"></div>
+<div class="two"><label class="f">Date<input type="date" id="nD"></label><label class="f">Count in<select id="nM"></select></label></div><p class="s" id="nH" hidden></p>
 <p class="err" role="alert"></p><div class="end"><button type="button" class="ghost" data-x>Cancel</button><button class="btn" id="nB">Save</button></div></form></dialog>
 
 <dialog id="dE" aria-labelledby="eT"><form id="fE" novalidate><h2 id="eT">Edit entry</h2>
 <fieldset class="chips"><legend>Type</legend><label><input type="radio" name="type" value="out"><span>Outgoing</span></label><label><input type="radio" name="type" value="in"><span>Incoming</span></label></fieldset>
 <div class="two"><label class="f">Amount<input name="amt" id="eA" inputmode="decimal" autocomplete="off"></label><label class="f">Date<input type="date" name="date" id="eD"></label></div>
-<label class="f">Note<input name="note" id="eN" maxlength="120" autocomplete="off"></label><label class="f">Category<select name="cat" id="eC"></select></label>
+<label class="f">Count in<select name="month" id="eM"></select></label><label class="f">Note<input name="note" id="eN" maxlength="120" autocomplete="off"></label><label class="f">Category<select name="cat" id="eC"></select></label>
 <p class="err" role="alert"></p><div class="end"><button type="button" class="ghost" id="eX">Delete</button><button type="button" class="ghost" data-x>Cancel</button><button class="btn">Save</button></div></form></dialog>
 
 <dialog id="dB" aria-labelledby="bT"><form id="fB" novalidate><h2 id="bT">Monthly budget</h2>
@@ -137,7 +138,7 @@ function draw(){
  <div class="meter"><i style="width:${Math.min(100,pc)}%"></i>${levels().map(l=>`<span style="left:calc(${l}% - ${l===100?2:0}px)"><em>${l}%</em></span>`).join('')}</div>
  <p>${out>b?`<b>${tk(out-b)} over budget.</b>`:`<b>${tk(b-out)}</b> left${cur?`, about ${tk(Math.floor((b-out)/(last(month)-new Date().getDate()+1)))} a day`:''}.`}</p>
  ${f?`<p class="s">Forecast for the month: ${tk(Math.round(f))}${f>b?`, ${tk(Math.round(f-b))} over`:', within budget'}</p>`:''}
- ${hit&&cur?`<p class="alert">${hit>=100?'Budget alert: you have used the whole budget.':`Budget alert: you have passed ${hit}% of the budget.`}</p>`:''}`
+ ${hit&&month>=nowM()?`<p class="alert">${hit>=100?'Budget alert: you have used the whole budget.':`Budget alert: you have passed ${hit}% of the budget.`}</p>`:''}`
  :`<h2>Monthly budget</h2><p style="margin-block:6px 12px">Set a limit and get a warning at 50%, 80% and 100%.</p><button class="btn" data-bud>Set a budget</button>`;
  const by={};for(const e of es)if(e.type==='out')by[e.cat]=r2((by[e.cat]||0)+e.amt);const cb=set.budgets||{},rows=Object.entries(by).sort((x,y)=>y[1]-x[1]);
  $('catS').hidden=!rows.length;
@@ -153,50 +154,55 @@ function draw(){
 let chain=Promise.resolve();
 const queue=f=>{const p=chain.then(f);chain=p.catch(()=>{});return p};
 async function put(ref,data){const s=await ref.get();if(s.exists)return ref.update(data);if(s.metadata?.fromCache)throw{code:'unavailable'};return ref.set(data)}
-const strip=({id,...b})=>b;
-const putMany=es=>queue(()=>put(store.months.doc(es[0].date.slice(0,7)),{entries:Object.fromEntries(es.map(e=>[e.id,strip(e)]))}));
-const drop=es=>queue(()=>put(store.months.doc(es[0].date.slice(0,7)),{entries:Object.fromEntries(es.map(e=>[e.id,null]))}));
+const strip=({id,month,...b})=>b;
+const putMany=es=>queue(()=>put(store.months.doc(es[0].month),{entries:Object.fromEntries(es.map(e=>[e.id,strip(e)]))}));
+const drop=es=>queue(()=>put(store.months.doc(es[0].month),{entries:Object.fromEntries(es.map(e=>[e.id,null]))}));
 const putSet=x=>queue(()=>store.settings.set({...set,...x}));
 const learn=o=>{if(Object.keys(o).length)putSet({learn:Object.fromEntries(Object.entries({...(set.learn||{}),...o}).slice(-400))}).catch(()=>{})};
 const why=e=>typeof e==='string'?e:e?.code==='quota_exceeded'?'Storage is full, so this was not saved.':'Not saved. Check your connection and try again.';
 let tt;function toast(t,undo){clearTimeout(tt);const b=$('toast');b.hidden=false;b.firstElementChild.textContent=t;const u=b.lastElementChild;u.hidden=!undo;u.onclick=()=>{b.hidden=true;undo().catch(e=>toast(why(e)))};tt=setTimeout(()=>b.hidden=true,undo?7000:4000)}
-const warn=(m,was)=>{const h=crossed(spent(m));return m===nowM()&&h>crossed(was)?(h>=100?' Budget used up.':` Budget alert: ${h}% used.`):''};
+const warn=(m,was)=>{const h=crossed(spent(m));return m>=nowM()&&h>crossed(was)?(h>=100?' Budget used up.':` Budget alert: ${h}% used.`):''};
 
 /* ---------- notepad ---------- */
 const DK='hishab-draft-',keepDraft=(t,v)=>{try{v?localStorage.setItem(DK+t,v):localStorage.removeItem(DK+t)}catch{}},draft=t=>{try{return localStorage.getItem(DK+t)||''}catch{return''}};
+/* An entry keeps its real date but may count in another month: salary from PAYDAY onward is for the next one. */
+const PAYDAY=25,isDate=d=>/^\d{4}-\d\d-\d\d$/.test(d);
+const autoM=(d,sal)=>sal&&+d.slice(8)>=PAYDAY?shift(d.slice(0,7),1):d.slice(0,7);
+const mOpts=(el,d,pick)=>{const m=isDate(d)?d.slice(0,7):nowM();el.innerHTML=[...new Set([shift(m,-1),m,shift(m,1),pick])].sort().map(x=>`<option value="${x}">${mName(x)}</option>`).join('');el.value=pick};
 function openPad(type,text){
  pad={type,over:{}};$('nT').textContent=type==='in'?'Incoming':'Outgoing';$('pad').placeholder=type==='in'?'salary 60000':'bazar 500\nrickshaw 60\ndps 5000';
- $('pad').value=text??draft(type);$('nD').value=month===nowM()?today():month+'-'+two(last(month));$('nB').className='btn '+type;$('fN').querySelector('.err').textContent='';seen();if(!$('dN').open)$('dN').showModal();$('pad').focus();
+ $('pad').value=text??draft(type);$('nD').value=month>=nowM()?today():month+'-'+two(last(month));if(month!==nowM())pad.month=month;$('nB').className='btn '+type;$('fN').querySelector('.err').textContent='';seen();if(!$('dN').open)$('dN').showModal();$('pad').focus();
 }
 const lines=()=>$('pad').value.split('\n').filter(l=>l.trim()).map(l=>{const r=read(l,pad.type);if(pad.over[l])r.cat=pad.over[l];return r});
 function seen(){
  if(!pad)return;const ls=lines(),ok=ls.filter(l=>!l.bad),p=$('pad');p.style.height='auto';p.style.height=Math.min(p.scrollHeight,294)+'px';
  $('seen').innerHTML=ls.map((l,i)=>l.bad?`<p class="s" style="padding-block:8px">${esc(l.line)}: add an amount</p>`:`<div class="got"><span>${esc(l.note||l.cat)}</span><b class="n">${tk(l.amt)}</b><select data-i="${i}" id="k${i}" aria-label="Category for ${esc(l.note||l.cat)}">${[...new Set([...cats(pad.type),l.cat])].map(c=>`<option ${c===l.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></div>`).join('');
+ const d=$('nD').value,pick=pad.month||(isDate(d)?autoM(d,pad.type==='in'&&ok.some(l=>l.cat==='Salary')):nowM());mOpts($('nM'),d,pick);$('nH').hidden=!isDate(d)||pick===d.slice(0,7);$('nH').textContent=`This will count in ${mName(pick)}, not ${isDate(d)?mName(d.slice(0,7)):''}.`;
  $('nB').textContent=ok.length?`Save ${tk(sum(ok))}`:'Save';
  const c={};for(const e of all())if(e.type===pad.type&&e.note&&e.note.length<22&&e.date>=shift(nowM(),-2)){const k=e.note.toLowerCase();c[k]=(c[k]||0)+1}
  const top=Object.entries(c).filter(x=>x[1]>1).sort((a,b)=>b[1]-a[1]).slice(0,6);$('often').innerHTML=top.map(x=>`<button type="button" data-often="${esc(x[0])}">${esc(x[0])}</button>`).join('');$('often').hidden=!top.length;
 }
 $('pad').addEventListener('input',()=>{keepDraft(pad.type,$('pad').value);$('fN').querySelector('.err').textContent='';seen()});
 $('seen').addEventListener('change',e=>{const l=lines()[e.target.dataset.i];if(l){pad.over[l.line]=e.target.value;seen()}});
-$('nD').addEventListener('change',()=>pad.dated=1);
+$('nD').addEventListener('change',()=>{pad.dated=1;pad.month=null;seen()});$('nM').addEventListener('change',()=>{pad.month=$('nM').value;seen()});
 async function savePad(){
  const ls=lines(),bad=ls.find(l=>l.bad);if(!ls.length)throw'Write something like “bazar 500”.';if(bad)throw`Add an amount to “${bad.line.trim()}”.`;if(!ready())throw'Your records are still opening. Try again in a moment.';
- const d=!pad.dated&&month===nowM()?today():$('nD').value;if(!/^\d{4}-\d\d-\d\d$/.test(d))throw'Pick a date.';
- const p=pad,m=d.slice(0,7),was=spent(m),now=Date.now(),es=ls.map((l,i)=>({id:nid(),type:p.type,cat:l.cat,amt:l.amt,date:d,note:l.note,plan:null,at:now+i})),o={};
+ const d=!pad.dated&&month>=nowM()?today():$('nD').value;if(!/^\d{4}-\d\d-\d\d$/.test(d))throw'Pick a date.';
+ const p=pad,m=$('nM').value,was=spent(m),now=Date.now(),es=ls.map((l,i)=>({id:nid(),month:m,type:p.type,cat:l.cat,amt:l.amt,date:d,note:l.note,plan:null,at:now+i})),o={};
  for(const l of ls)if(p.over[l.line]&&l.note)o[p.type+':'+norm(l.note)]=l.cat;
  await putMany(es);learn(o);keepDraft(p.type,'');$('dN').close();month=m;filter='';draw();
- toast(`${tk(sum(es))} saved.`+(p.type==='out'?warn(m,was):''),()=>drop(es));
+ toast(`${tk(sum(es))} saved${m!==d.slice(0,7)?' in '+mName(m):''}.`+(p.type==='out'?warn(m,was):''),()=>drop(es));
 }
 
 /* ---------- edit and budget ---------- */
 const vals=f=>Object.fromEntries(new FormData(f));
 const opts=(t,c)=>{$('eC').innerHTML=[...new Set([...cats(t),...(c?[c]:[])])].map(x=>`<option>${esc(x)}</option>`).join('');if(c)$('eC').value=c};
-function openEdit(e,v){edit=e;const f=$('fE');f.querySelector('.err').textContent='';v=v||e;f.elements.type.value=v.type;opts(v.type,v.cat);for(const k of['amt','date','note'])f.elements[k].value=v[k];if(!$('dE').open)$('dE').showModal()}
-$('fE').addEventListener('change',e=>{if(e.target.name==='type')opts(e.target.value,e.target.value===edit.type?edit.cat:guess($('eN').value,e.target.value))});
+function openEdit(e,v){edit=e;const f=$('fE');f.querySelector('.err').textContent='';v=v||e;f.elements.type.value=v.type;opts(v.type,v.cat);for(const k of['amt','date','note'])f.elements[k].value=v[k];mOpts($('eM'),v.date,v.month);if(!$('dE').open)$('dE').showModal()}
+$('fE').addEventListener('change',e=>{if(e.target.name==='date'&&isDate(e.target.value))mOpts($('eM'),e.target.value,autoM(e.target.value,$('eC').value==='Salary'));if(e.target.name==='type')opts(e.target.value,e.target.value===edit.type?edit.cat:guess($('eN').value,e.target.value))});
 async function saveEdit(){
  const v=vals($('fE')),a=num(v.amt);if(!(a>0))throw'Enter an amount above zero.';if(!/^\d{4}-\d\d-\d\d$/.test(v.date))throw'Pick a date.';
- const o=edit,e={...o,type:v.type,cat:v.cat,amt:a,date:v.date,note:v.note.trim()};await putMany([e]);if(o.date.slice(0,7)!==e.date.slice(0,7))await drop([o]);
- if(e.cat!==o.cat&&e.note)learn({[e.type+':'+norm(e.note)]:e.cat});$('dE').close();toast('Saved');
+ const o=edit,e={...o,month:v.month,type:v.type,cat:v.cat,amt:a,date:v.date,note:v.note.trim()};await putMany([e]);if(o.month!==e.month)await drop([o]);
+ if(e.cat!==o.cat&&e.note)learn({[e.type+':'+norm(e.note)]:e.cat});$('dE').close();toast(o.month!==e.month?'Moved to '+mName(e.month):'Saved');
 }
 $('eX').onclick=async()=>{const o=edit;try{await drop([o]);$('dE').close();toast('Deleted',()=>putMany([o]))}catch(e){$('fE').querySelector('.err').textContent=why(e)}};
 function openBud(v){if(!ready())return;const f=$('fB');f.querySelector('.err').textContent='';$('bL').innerHTML='<legend>Alert me when I have used</legend>'+LV.map(l=>`<label><input type="checkbox" name="l${l}" id="l${l}" ${(v?v['l'+l]:levels().includes(l))?'checked':''}><span>${l}%</span></label>`).join('');
@@ -214,7 +220,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b
  else if(d.edit){const e=all().find(x=>x.id===d.edit);if(e)openEdit(e)}
  else if(d.cat){filter=d.cat;draw();$('lT').scrollIntoView({block:'start'})}});
 $('allB').onclick=()=>{filter='';draw()};const step=k=>{month=shift(month,k);filter='';draw()};$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
-$('csv').onclick=async()=>{const c=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"',rows=all().sort((a,b)=>a.date.localeCompare(b.date));try{await dl.save({filename:'hishab.csv',data:'\ufeffDate,Type,Category,Amount,Note\r\n'+rows.map(e=>[e.date,e.type==='in'?'Incoming':'Outgoing',c(e.cat),e.amt,c(e.note)].join(',')).join('\r\n')})}catch{toast('The file was not saved.')}};
+$('csv').onclick=async()=>{const c=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"',rows=all().sort((a,b)=>a.date.localeCompare(b.date));try{await dl.save({filename:'hishab.csv',data:'\ufeffDate,Counted in,Type,Category,Amount,Note\r\n'+rows.map(e=>[e.date,e.month,e.type==='in'?'Incoming':'Outgoing',c(e.cat),e.amt,c(e.note)].join(',')).join('\r\n')})}catch{toast('The file was not saved.')}};
 
 /* ---------- start ---------- */
 const say=t=>{$('note').textContent=t;$('note').hidden=!t};
@@ -225,7 +231,7 @@ async function connect(){
  const base='data/users/'+id+'/lists/';store={months:db.collection(base+'months'),settings:db.doc(base+'settings/main')};
  const bad=()=>stop('The connection to your records was lost. Close this page and open it again.');
  const live=(k,s)=>{if(!s.metadata.fromCache)got[k]=1;if(ready())stop('');draw();if(k==='set'||!$('seen').contains(document.activeElement))seen();if(ready()&&late){const f=late;late=null;f()}};
- store.months.onSnapshot(s=>{months=Object.fromEntries(s.docs.map(d=>[d.id,Object.entries(d.data().entries||{}).filter(x=>x[1]).map(([id,e])=>({...e,id,amt:+e.amt||0,note:e.note||''}))]));live('months',s)},bad);
+ store.months.onSnapshot(s=>{months=Object.fromEntries(s.docs.map(d=>[d.id,Object.entries(d.data().entries||{}).filter(x=>x[1]).map(([id,e])=>({...e,id,month:d.id,amt:+e.amt||0,note:e.note||''}))]));live('months',s)},bad);
  store.settings.onSnapshot(s=>{set=s.exists?s.data():{};live('set',s)},bad);
  dl=await claude.use('downloads');draw();
 }

@@ -1,6 +1,8 @@
 # Monthly hishab
 
-Personal monthly money tracker: salary, bazar, other costs, DPS, loans and bills.
+Personal money notepad: type outgoing and incoming money, one line each, with automatic categories and a monthly budget.
+
+The words that decide each category are in the `WORDS` list in `public/index.html`.
 
 - `public/` is the page. No build step.
 - `netlify/functions/` holds login and data. Records are stored in Netlify Blobs (store `hishab`).
